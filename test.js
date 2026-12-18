@@ -46,8 +46,8 @@ export function openDb() {
 async function storageReport() {
   if (!navigator.storage) return log("storage api: missing");
   const { usage, quota } = await navigator.storage.estimate();
-  const gb = n => (n / 1e9).toFixed(2) + " GB";
-  log("storage used", gb(usage), "of", gb(quota));
+  const mb = n => (n / 1e6).toFixed(1) + " MB";
+  log("storage used", mb(usage), "of", (quota / 1e9).toFixed(2), "GB");
   log("persisted before asking:", await navigator.storage.persisted());
   log("persist() granted:", await navigator.storage.persist());
 }
@@ -94,7 +94,36 @@ export async function importFiles(files) {
     }
   }
   log(`import done: ${ok}/${audioFiles.length} saved`);
+  await renderList();
   await storageReport();
+}
+
+// show stored songs with cover, name and length
+const songsEl = document.getElementById("songs");
+let coverUrls = [];
+export async function renderList() {
+  const songs = await new Promise((res, rej) => {
+    const req = db.transaction("songs").objectStore("songs").getAll();
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+  coverUrls.forEach(URL.revokeObjectURL);
+  coverUrls = [];
+  songsEl.textContent = "";
+  for (const song of songs) {
+    const url = URL.createObjectURL(song.cover);
+    coverUrls.push(url);
+    const li = document.createElement("li");
+    li.dataset.id = song.id;
+    const img = document.createElement("img");
+    img.src = url;
+    const label = document.createElement("span");
+    const secs = Math.round(song.duration);
+    label.textContent = `${song.name} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+    li.append(img, label);
+    songsEl.append(li);
+  }
+  log(`list: ${songs.length} songs`);
 }
 
 const pick = document.getElementById("pick");
@@ -110,4 +139,5 @@ log("page loaded,", browser, "|", navigator.userAgent);
 
 const db = await openDb();
 log("db open, stores:", [...db.objectStoreNames].join(", "));
+await renderList();
 await storageReport();
