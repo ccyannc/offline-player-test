@@ -233,15 +233,22 @@ function setNowPlaying(song) {
 function updatePosition() {
   if (!ms?.setPositionState || !isFinite(audio.duration)) return;
   try {
-    ms.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration) });
+    ms.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(seekTarget ?? audio.currentTime, audio.duration) });
   } catch (err) {
     log("setPositionState failed:", err.message);
   }
 }
 
+// while a seek is still running, count from where it's heading, not the old position
+let seekTarget = null;
+audio.addEventListener("seeked", () => { seekTarget = null; });
+
 function seekBy(secs, source) {
-  audio.currentTime = Math.max(0, Math.min(audio.currentTime + secs, audio.duration || 0));
-  log(`${source} ${secs > 0 ? "+" : ""}${secs} → ${audio.currentTime.toFixed(1)}s`);
+  const before = audio.currentTime;
+  const from = audio.seeking && seekTarget !== null ? seekTarget : before;
+  seekTarget = Math.max(0, Math.min(from + secs, (audio.duration || 0) - 0.1));
+  audio.currentTime = seekTarget;
+  log(`${source} ${secs > 0 ? "+" : ""}${secs}: at ${before.toFixed(1)}, from ${from.toFixed(1)}${audio.seeking ? " (seeking)" : ""} → ${seekTarget.toFixed(1)}`);
   updatePosition();
 }
 
