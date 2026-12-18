@@ -360,6 +360,20 @@ pick.onchange = async () => {
 const browser = window.navigator.standalone ? "home screen app" : "browser tab";
 log("page loaded,", browser, "|", navigator.userAgent);
 
+// offline copy of the page
+async function registerSw() {
+  if (!("serviceWorker" in navigator)) return log("service worker: not supported");
+  log("online:", navigator.onLine, "| page controlled by sw:", !!navigator.serviceWorker.controller);
+  try {
+    const reg = await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
+    log("service worker ready, scope", new URL(reg.scope).pathname);
+  } catch (err) {
+    log("service worker failed:", err.message);
+  }
+}
+registerSw();
+
 const db = await openDb();
 log("db open, stores:", [...db.objectStoreNames].join(", "));
 await renderList();
