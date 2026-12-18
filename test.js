@@ -199,6 +199,7 @@ export async function play(id) {
   if (audioUrl) URL.revokeObjectURL(audioUrl);
   audioUrl = URL.createObjectURL(file);
   current = song;
+  setNowPlaying(song);
   audio.src = audioUrl;
   for (const li of songsEl.children) li.classList.toggle("playing", li.dataset.id === id);
   nowEl.textContent = `${song.name} — ${song.artist}`;
@@ -209,6 +210,64 @@ export async function play(id) {
     log("play() rejected:", err.name, err.message);
   }
 }
+
+// lock screen / carplay: title, artist, cover, position, ±10
+const ms = navigator.mediaSession;
+let artworkUrl = null;
+const SKIP = 10;
+
+function setNowPlaying(song) {
+  if (!ms) return log("mediaSession: missing");
+  if (artworkUrl) URL.revokeObjectURL(artworkUrl);
+  artworkUrl = URL.createObjectURL(song.cover);
+  ms.metadata = new MediaMetadata({
+    title: song.name,
+    artist: song.artist,
+    album: "Phase 0",
+    artwork: [{ src: artworkUrl, sizes: "512x512", type: song.cover.type || "image/jpeg" }],
+  });
+  log("now playing set:", song.name, "| artwork", song.cover.type, (song.cover.size / 1e3).toFixed(1), "KB");
+}
+
+// keeps the lock-screen scrubber and elapsed time right
+function updatePosition() {
+  if (!ms?.setPositionState || !isFinite(audio.duration)) return;
+  try {
+    ms.setPositionState({ duration: audio.duration, playbackRate: audio.playbackRate, position: Math.min(audio.currentTime, audio.duration) });
+  } catch (err) {
+    log("setPositionState failed:", err.message);
+  }
+}
+
+function seekBy(secs, source) {
+  audio.currentTime = Math.max(0, Math.min(audio.currentTime + secs, audio.duration || 0));
+  log(`${source} ${secs > 0 ? "+" : ""}${secs} → ${audio.currentTime.toFixed(1)}s`);
+  updatePosition();
+}
+
+function setHandler(action, fn) {
+  try {
+    ms.setActionHandler(action, fn);
+  } catch (err) {
+    log(`handler ${action} not supported:`, err.message);
+  }
+}
+
+if (ms) {
+  setHandler("play", () => { log("remote play"); audio.play(); });
+  setHandler("pause", () => { log("remote pause"); audio.pause(); });
+  // ignore the offset ios sends (likely 15), always jump exactly 10
+  setHandler("seekbackward", d => seekBy(-SKIP, `remote −10 (ios offset ${d?.seekOffset})`));
+  setHandler("seekforward", d => seekBy(SKIP, `remote +10 (ios offset ${d?.seekOffset})`));
+  setHandler("seekto", d => { audio.currentTime = d.seekTime; log("remote seekto", d.seekTime.toFixed(1)); updatePosition(); });
+  // previoustrack / nexttrack deliberately not set: they would replace the skip buttons
+}
+for (const ev of ["loadedmetadata", "play", "pause", "seeked", "ratechange"]) audio.addEventListener(ev, updatePosition);
+audio.addEventListener("play", () => { if (ms) ms.playbackState = "playing"; });
+audio.addEventListener("pause", () => { if (ms) ms.playbackState = "paused"; });
+
+document.getElementById("back").onclick = () => seekBy(-SKIP, "button");
+document.getElementById("fwd").onclick = () => seekBy(SKIP, "button");
 
 songsEl.onclick = e => {
   const li = e.target.closest("li");
