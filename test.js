@@ -201,6 +201,7 @@ export async function play(id) {
   current = song;
   setNowPlaying(song);
   audio.src = audioUrl;
+  audio.loop = fix === "loop";
   for (const li of songsEl.children) li.classList.toggle("playing", li.dataset.id === id);
   nowEl.textContent = `${song.name} — ${song.artist}`;
   log("play:", id);
@@ -244,6 +245,7 @@ let seekTarget = null;
 audio.addEventListener("seeked", () => { seekTarget = null; });
 
 function seekBy(secs, source) {
+  userSeeking = true;
   const before = audio.currentTime;
   const from = audio.seeking && seekTarget !== null ? seekTarget : before;
   seekTarget = Math.max(0, Math.min(from + secs, (audio.duration || 0) - 0.1));
@@ -266,7 +268,7 @@ if (ms) {
   // ignore the offset ios sends (likely 15), always jump exactly 10
   setHandler("seekbackward", d => seekBy(-SKIP, `remote −10 (ios offset ${d?.seekOffset})`));
   setHandler("seekforward", d => seekBy(SKIP, `remote +10 (ios offset ${d?.seekOffset})`));
-  setHandler("seekto", d => { audio.currentTime = d.seekTime; log("remote seekto", d.seekTime.toFixed(1)); updatePosition(); });
+  setHandler("seekto", d => { userSeeking = true; audio.currentTime = d.seekTime; log("remote seekto", d.seekTime.toFixed(1)); updatePosition(); });
   // previoustrack / nexttrack deliberately not set: they would replace the skip buttons
 }
 for (const ev of ["loadedmetadata", "play", "pause", "seeked", "ratechange"]) audio.addEventListener(ev, updatePosition);
@@ -275,6 +277,57 @@ audio.addEventListener("pause", () => { if (ms) ms.playbackState = "paused"; });
 
 document.getElementById("back").onclick = () => seekBy(-SKIP, "button");
 document.getElementById("fwd").onclick = () => seekBy(SKIP, "button");
+
+// auto-next: order = song list order, wraps around
+function listIds() { return [...songsEl.children].map(li => li.dataset.id); }
+
+function step(dir, why) {
+  const ids = listIds();
+  if (!ids.length) return;
+  const i = ids.indexOf(current?.id);
+  const next = ids[(i + dir + ids.length) % ids.length];
+  log(`${why}: ${current?.id ?? "-"} → ${next} (page ${document.visibilityState})`);
+  play(next);
+}
+
+document.getElementById("next").onclick = () => step(1, "button next");
+document.getElementById("prev").onclick = () => step(-1, "button prev");
+
+// which fix is being tested: "session", "loop" or "none"
+let fix = document.querySelector("input[name=fix]:checked").value;
+function applyFix() {
+  fix = document.querySelector("input[name=fix]:checked").value;
+  audio.loop = fix === "loop";
+  if (navigator.audioSession) {
+    navigator.audioSession.type = fix === "session" ? "playback" : "auto";
+    log(`fix: ${fix}, audioSession.type = ${navigator.audioSession.type}, loop = ${audio.loop}`);
+  } else {
+    log(`fix: ${fix}, audioSession api missing, loop = ${audio.loop}`);
+  }
+}
+document.querySelectorAll("input[name=fix]").forEach(r => r.onchange = applyFix);
+applyFix();
+
+// normal end (session / none modes)
+audio.addEventListener("ended", () => step(1, "ended"));
+
+// loop mode: the song never ends; a jump from near the end back to ~0 means it looped
+let lastTime = 0;
+let userSeeking = false;
+function checkLooped() {
+  const t = audio.currentTime;
+  if (fix === "loop" && !userSeeking && lastTime > audio.duration - 2 && t < 1) {
+    lastTime = 0;
+    step(1, `looped (${t.toFixed(2)}s)`);
+    return;
+  }
+  lastTime = t;
+}
+audio.addEventListener("timeupdate", checkLooped);
+audio.addEventListener("seeked", () => { checkLooped(); userSeeking = false; });
+audio.addEventListener("emptied", () => { lastTime = 0; });
+
+document.addEventListener("visibilitychange", () => log("page", document.visibilityState));
 
 songsEl.onclick = e => {
   const li = e.target.closest("li");
