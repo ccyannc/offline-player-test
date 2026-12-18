@@ -126,6 +126,58 @@ export async function renderList() {
   log(`list: ${songs.length} songs`);
 }
 
+// play a stored song by id
+const audio = document.getElementById("audio");
+const toggleBtn = document.getElementById("toggle");
+const nowEl = document.getElementById("now");
+let current = null;  // { id, name, artist, duration, cover }
+let audioUrl = null;
+
+function getOne(store, id) {
+  return new Promise((res, rej) => {
+    const req = db.transaction(store).objectStore(store).get(id);
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => rej(req.error);
+  });
+}
+
+export async function play(id) {
+  const [song, file] = await Promise.all([getOne("songs", id), getOne("audio", id)]);
+  if (!song || !file) return log("play: missing", id);
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  audioUrl = URL.createObjectURL(file);
+  current = song;
+  audio.src = audioUrl;
+  for (const li of songsEl.children) li.classList.toggle("playing", li.dataset.id === id);
+  nowEl.textContent = `${song.name} — ${song.artist}`;
+  log("play:", id);
+  try {
+    await audio.play();
+  } catch (err) {
+    log("play() rejected:", err.name, err.message);
+  }
+}
+
+songsEl.onclick = e => {
+  const li = e.target.closest("li");
+  if (li) play(li.dataset.id);
+};
+
+toggleBtn.onclick = () => {
+  if (!current) return log("nothing loaded");
+  audio.paused ? audio.play().catch(err => log("play() rejected:", err.message)) : audio.pause();
+};
+
+// log every audio event that matters for the lock-screen tests
+for (const ev of ["play", "playing", "pause", "ended", "waiting", "stalled", "seeked", "error"]) {
+  audio.addEventListener(ev, () => {
+    const extra = ev === "error" ? ` code ${audio.error?.code}` : "";
+    log(`audio ${ev} @ ${audio.currentTime.toFixed(1)}s${extra}`);
+  });
+}
+audio.addEventListener("play", () => { toggleBtn.textContent = "Pause"; });
+audio.addEventListener("pause", () => { toggleBtn.textContent = "Play"; });
+
 const pick = document.getElementById("pick");
 pick.onchange = async () => {
   const files = [...pick.files];
