@@ -16,11 +16,26 @@
   #songs li.playing { background: #234; }
   #songs img { width: 48px; height: 48px; border-radius: 4px; background: #333; }
   #now { min-height: 1.2em; color: #9cf; }
+  a { color: #9cf; }
   #log { font: 12px ui-monospace, Menlo, monospace; white-space: pre-wrap; background: #000; padding: 8px; border-radius: 8px; max-height: 45vh; overflow-y: auto; }
 </style>
 </head>
 <body>
 <h1>Phase 0 test</h1>
+
+<section>
+  <!-- long-press → download linked file, so they land in files → downloads -->
+  <details>
+    <summary>Test files</summary>
+    <p>
+      <a download href="data/songs.json">songs.json</a> ·
+      <a download href="data/test0000001.m4a">song 1</a> ·
+      <a download href="data/test0000002.m4a">song 2</a> ·
+      <a download href="data/test0000003.m4a">song 3</a> ·
+      <a download href="data/bundle.zip">bundle.zip</a>
+    </p>
+  </details>
+</section>
 
 <section>
   <label class="btn" for="pick">Import</label>
